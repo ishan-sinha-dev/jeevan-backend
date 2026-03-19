@@ -29,6 +29,7 @@ class Prescription(Base):
     file_type = Column(String, nullable=True)
     ocr_text = Column(Text, nullable=True)
     ai_summary = Column(Text, nullable=True)
+    ai_description = Column(Text, nullable=True)
     nlp_result = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -43,6 +44,7 @@ class Medicine(Base):
     prescription_id = Column(UUID(as_uuid=True), ForeignKey("prescriptions.id"), nullable=False)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     name = Column(String, nullable=False)
+    form = Column(String, nullable=True)
     dosage = Column(String, nullable=True)
     frequency = Column(String, nullable=True)
     duration = Column(String, nullable=True)

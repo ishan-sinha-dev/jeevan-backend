@@ -68,6 +68,7 @@ async def upload_prescription(
         file_type=file.content_type,
         ocr_text=ocr_text,
         ai_summary=full_summary["structured_summary"],
+        ai_description=full_summary["ai_description"],
         nlp_result=nlp_result,
     )
     db.add(prescription)
@@ -78,6 +79,7 @@ async def upload_prescription(
             prescription_id=prescription.id,
             user_id=current_user.id,
             name=med.get("name", ""),
+            form=med.get("form", ""),
             dosage=med.get("dosage", ""),
             frequency=med.get("frequency", ""),
             duration=med.get("duration", ""),

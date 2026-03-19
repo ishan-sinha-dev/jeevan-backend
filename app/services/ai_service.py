@@ -45,4 +45,34 @@ Write a simple explanation for the patient:"""
         )
         return response.text.strip()
     except Exception as e:
-        return f"Could not generate AI description: {str(e)}"
+        # Fallback — generate basic description without AI
+        return generate_basic_description(medicines)
+
+
+def generate_basic_description(medicines: list) -> str:
+    if not medicines:
+        return "Please follow your doctor's instructions carefully."
+
+    med_count = len(medicines)
+    lines = []
+    lines.append(f"Your doctor has prescribed {med_count} medicine{'s' if med_count > 1 else ''} for you.")
+
+    for med in medicines:
+        name = med.get("name", "")
+        form = med.get("form", "")
+        dosage = med.get("dosage", "")
+        frequency = med.get("frequency", "")
+        duration = med.get("duration", "")
+
+        line = f"Take {form} {name}".strip()
+        if dosage:
+            line += f" {dosage}"
+        if frequency:
+            line += f", {frequency}"
+        if duration:
+            line += f", {duration}"
+        line += "."
+        lines.append(line)
+
+    lines.append("Please follow your doctor's advice and complete the full course of medicines.")
+    return " ".join(lines)
