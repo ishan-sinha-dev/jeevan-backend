@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.firebase import initialize_firebase
 from app.core.database import engine, Base
-from app.api import auth
+from app.api import auth, upload
 import app.models.models
 
 app = FastAPI(
@@ -27,6 +27,7 @@ async def startup_event():
     print("✅ Database tables created successfully")
 
 app.include_router(auth.router)
+app.include_router(upload.router)
 
 @app.get("/")
 def root():
