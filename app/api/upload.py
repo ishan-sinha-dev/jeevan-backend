@@ -51,3 +51,20 @@ async def upload_prescription(
         "prescription_id": str(prescription.id),
         "ocr_text": ocr_text,
     }
+@router.post("/test-ocr")
+async def test_ocr(file: UploadFile = File(...)):
+    allowed_types = ["image/jpeg", "image/png", "image/jpg"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
+
+    image_bytes = await file.read()
+
+    try:
+        ocr_text = extract_text_from_bytes(image_bytes)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"OCR failed: {str(e)}")
+
+    return {
+        "status": "success",
+        "ocr_text": ocr_text
+    }
