@@ -68,3 +68,24 @@ async def test_ocr(file: UploadFile = File(...)):
         "status": "success",
         "ocr_text": ocr_text
     }
+from app.services.nlp_service import process_prescription
+
+@router.post("/test-nlp")
+async def test_nlp(file: UploadFile = File(...)):
+    allowed_types = ["image/jpeg", "image/png", "image/jpg"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
+
+    image_bytes = await file.read()
+
+    try:
+        ocr_text = extract_text_from_bytes(image_bytes)
+        nlp_result = process_prescription(ocr_text)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
+
+    return {
+        "status": "success",
+        "ocr_text": ocr_text,
+        "nlp_result": nlp_result
+    }    
