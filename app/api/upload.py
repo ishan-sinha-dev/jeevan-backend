@@ -6,7 +6,8 @@ from app.services.ocr_service import extract_text_from_bytes
 from app.services.nlp_service import process_prescription
 from app.services.summary_service import generate_summary
 from app.services.reminder_service import generate_reminder_schedule
-from app.models.models import Prescription, User, Medicine  
+from app.models.models import Prescription, User, Medicine 
+from app.services.summary_service import generate_summary, generate_full_summary 
 
 router = APIRouter(prefix="/upload", tags=["Upload"])
 
@@ -106,7 +107,10 @@ async def test_nlp(file: UploadFile = File(...)):
     try:
         ocr_text = extract_text_from_bytes(image_bytes)
         nlp_result = process_prescription(ocr_text)
-        summary = generate_summary(nlp_result["medicines"], nlp_result["cleaned_text"])
+        full_summary = generate_full_summary(
+            nlp_result["medicines"],
+            nlp_result["cleaned_text"]
+        )
         reminder_schedule = generate_reminder_schedule(nlp_result["medicines"])
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
@@ -115,6 +119,7 @@ async def test_nlp(file: UploadFile = File(...)):
         "status": "success",
         "ocr_text": ocr_text,
         "nlp_result": nlp_result,
-        "summary": summary,
+        "structured_summary": full_summary["structured_summary"],
+        "ai_description": full_summary["ai_description"],
         "reminder_schedule": reminder_schedule,
     }

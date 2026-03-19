@@ -137,3 +137,19 @@ def generate_summary(medicines: list, cleaned_text: str) -> str:
     summary_lines.append("⚠️  Always follow your doctor's advice.")
 
     return "\n".join(summary_lines)
+def generate_full_summary(medicines: list, cleaned_text: str) -> dict:
+    from app.services.ai_service import generate_ai_description
+
+    # Structured summary
+    structured = generate_summary(medicines, cleaned_text)
+
+    # Detect diagnosis for AI
+    diagnosis = detect_diagnosis(cleaned_text)
+
+    # AI plain language description
+    ai_description = generate_ai_description(medicines, cleaned_text, diagnosis)
+
+    return {
+        "structured_summary": structured,
+        "ai_description": ai_description
+    }
