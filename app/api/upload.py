@@ -8,7 +8,7 @@ from app.services.summary_service import generate_summary
 from app.services.reminder_service import generate_reminder_schedule
 from app.models.models import Prescription, User, Medicine 
 from app.services.summary_service import generate_summary, generate_full_summary 
-
+from app.services.storage_service import upload_prescription_image, get_prescription_url
 router = APIRouter(prefix="/upload", tags=["Upload"])
 
 
@@ -36,19 +36,38 @@ async def upload_prescription(
     image_bytes = await file.read()
 
     try:
+        # Upload to Firebase Storage
+        file_url = upload_prescription_image(
+            image_bytes,
+            file.content_type,
+            str(current_user.id)
+        )
+
+        # OCR
         ocr_text = extract_text_from_bytes(image_bytes)
+
+        # NLP
         nlp_result = process_prescription(ocr_text)
-        summary = generate_summary(nlp_result["medicines"], nlp_result["cleaned_text"])
+
+        # Summary + AI description
+        full_summary = generate_full_summary(
+            nlp_result["medicines"],
+            nlp_result["cleaned_text"]
+        )
+
+        # Reminder schedule
         reminder_schedule = generate_reminder_schedule(nlp_result["medicines"])
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
 
+    # Save to PostgreSQL
     prescription = Prescription(
         user_id=current_user.id,
-        file_url="",
+        file_url=file_url,
         file_type=file.content_type,
         ocr_text=ocr_text,
-        ai_summary=summary,
+        ai_summary=full_summary["structured_summary"],
         nlp_result=nlp_result,
     )
     db.add(prescription)
@@ -68,12 +87,18 @@ async def upload_prescription(
     db.commit()
     db.refresh(prescription)
 
+# Generate signed URL for immediate viewing
+    signed_url = get_prescription_url(file_url)
+
     return {
-        "status": "success",
-        "prescription_id": str(prescription.id),
-        "summary": summary,
-        "medicines": nlp_result["medicines"],
-        "reminder_schedule": reminder_schedule,
+    "status": "success",
+    "prescription_id": str(prescription.id),
+    "file_url": file_url,        # stored path in DB
+    "view_url": signed_url,      # temporary URL to view image — expires in 60 mins
+    "structured_summary": full_summary["structured_summary"],
+    "ai_description": full_summary["ai_description"],
+    "medicines": nlp_result["medicines"],
+    "reminder_schedule": reminder_schedule,
     }
 
 
@@ -122,4 +147,24 @@ async def test_nlp(file: UploadFile = File(...)):
         "structured_summary": full_summary["structured_summary"],
         "ai_description": full_summary["ai_description"],
         "reminder_schedule": reminder_schedule,
+    }
+@router.post("/test-storage")
+async def test_storage(file: UploadFile = File(...)):
+    allowed_types = ["image/jpeg", "image/png", "image/jpg"]
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
+
+    image_bytes = await file.read()
+
+    try:
+        from app.services.storage_service import upload_prescription_image, get_prescription_url
+        filename = upload_prescription_image(image_bytes, file.content_type, "test-user")
+        view_url = get_prescription_url(filename)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Storage failed: {str(e)}")
+
+    return {
+        "status": "success",
+        "filename": filename,
+        "view_url": view_url
     }

@@ -25,7 +25,7 @@ async def startup_event():
     initialize_firebase()
     Base.metadata.create_all(bind=engine)
     print("✅ Database tables created successfully")
-    from app.services.ai_service import model
+    from app.services.ai_service import client
     print("✅ All services ready")
 
 app.include_router(auth.router)

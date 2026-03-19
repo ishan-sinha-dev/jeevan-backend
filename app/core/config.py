@@ -14,7 +14,11 @@ class Settings(BaseSettings):
     # PostgreSQL
     DATABASE_URL: str = ""
     
+    # Gemini AI
     GEMINI_API_KEY: str = ""
+    
+    # Firebase Storage
+    FIREBASE_STORAGE_BUCKET: str = ""
 
     class Config:
         env_file = ".env"

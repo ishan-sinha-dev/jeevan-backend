@@ -1,9 +1,8 @@
-import google.generativeai as genai
+from google import genai
 from app.core.config import settings
 
-genai.configure(api_key=settings.GEMINI_API_KEY)
+client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
-model = genai.GenerativeModel("gemini-2.5-flash")
 
 print("✅ Gemini AI ready")
 
@@ -27,7 +26,7 @@ def generate_ai_description(medicines: list, cleaned_text: str, diagnosis: str =
         f"- {line}" for line in medicine_lines
     ) if medicine_lines else "no medicines prescribed"
 
-    prompt = f"""You are a helpful medical assistant. 
+    prompt = f"""You are a helpful medical assistant.
 A doctor has written a prescription for a patient in India.
 Explain this prescription in simple, friendly English that any patient can understand.
 Keep it to 3-4 sentences maximum. Be warm and reassuring.
@@ -40,7 +39,10 @@ Diagnosis: {diagnosis if diagnosis else 'not explicitly mentioned'}
 Write a simple explanation for the patient:"""
 
     try:
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt
+        )
         return response.text.strip()
     except Exception as e:
         return f"Could not generate AI description: {str(e)}"
