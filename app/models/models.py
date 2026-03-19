@@ -60,10 +60,31 @@ class Reminder(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     medicine_id = Column(UUID(as_uuid=True), ForeignKey("medicines.id"), nullable=True)
     title = Column(String, nullable=False)
-    reminder_type = Column(String, nullable=False)
+    reminder_type = Column(String, nullable=False)  # medicine or appointment
     scheduled_time = Column(DateTime, nullable=False)
     is_active = Column(Boolean, default=True)
     is_taken = Column(Boolean, default=False)
+
+    # Medicine specific
+    dosage = Column(String, nullable=True)
+
+    # Appointment specific
+    doctor_name = Column(String, nullable=True)
+    location = Column(String, nullable=True)
+    notes = Column(String, nullable=True)
+
+    # Appointment attendance
+    # pending, attended, missed, rescheduled
+    appointment_status = Column(String, nullable=True)
+    attended_at = Column(DateTime, nullable=True)
+
+    # Linked prescription after appointment
+    linked_prescription_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("prescriptions.id"),
+        nullable=True
+    )
+
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="reminders")

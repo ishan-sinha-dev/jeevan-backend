@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.firebase import initialize_firebase
 from app.core.database import engine, Base
-from app.api import auth, prescriptions, upload
+from app.api import auth, upload, prescriptions, reminders
 import app.models.models
 
 app = FastAPI(
@@ -31,6 +31,7 @@ async def startup_event():
 app.include_router(auth.router)
 app.include_router(upload.router)
 app.include_router(prescriptions.router)
+app.include_router(reminders.router)
 
 @app.get("/")
 def root():
