@@ -1,0 +1,41 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.core.config import settings
+from app.core.firebase import initialize_firebase
+from app.core.database import engine, Base
+from app.api import auth
+import app.models.models
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.VERSION,
+    debug=settings.DEBUG
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.on_event("startup")
+async def startup_event():
+    initialize_firebase()
+    Base.metadata.create_all(bind=engine)
+    print("✅ Database tables created successfully")
+
+app.include_router(auth.router)
+
+@app.get("/")
+def root():
+    return {
+        "app": settings.APP_NAME,
+        "version": settings.VERSION,
+        "status": "running"
+    }
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
