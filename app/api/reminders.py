@@ -26,6 +26,7 @@ class CreateMedicineReminderRequest(BaseModel):
     title: str
     scheduled_time: str
     dosage: Optional[str] = None
+    notes: Optional[str] = None
 
 
 class CreateAppointmentReminderRequest(BaseModel):
@@ -72,12 +73,14 @@ def create_escalating_reminders(
         offsets = [
             timedelta(days=1),
             timedelta(hours=2),
-            timedelta(minutes=30)
+            timedelta(minutes=30),
+            timedelta(seconds=0)
         ]
         labels = [
             f"Appointment tomorrow — {title}",
             f"Appointment in 2 hours — {title}",
-            f"Appointment in 30 minutes — {title}"
+            f"Appointment in 30 minutes — {title}",
+            title,
         ]
 
     for offset, label in zip(offsets, labels):
@@ -123,6 +126,7 @@ def create_medicine_reminder(
         appointment_time=scheduled_time,
         medicine_id=request.medicine_id,
         dosage=request.dosage,
+        notes=request.notes,
     )
     db.commit()
 
@@ -156,6 +160,7 @@ def create_bulk_medicine_reminders(
             appointment_time=scheduled_time,
             medicine_id=request.medicine_id,
             dosage=request.dosage,
+            notes=request.notes,
         )
         total_created += len(reminders)
 
@@ -166,6 +171,7 @@ def create_bulk_medicine_reminders(
         "message": f"{total_created} medicine reminders created successfully",
         "total_created": total_created
     }
+
 
 
 @router.post("/appointment")
@@ -226,10 +232,12 @@ def get_all_reminders(
             "scheduled_time": r.scheduled_time,
             "is_taken": r.is_taken,
             "is_active": r.is_active,
+            "notes": r.notes,
         }
         if r.reminder_type == "medicine":
             item["medicine_id"] = str(r.medicine_id) if r.medicine_id else None
             item["dosage"] = r.dosage
+            item["notes"] = r.notes
             medicines.append(item)
         elif r.reminder_type == "appointment":
             item["doctor_name"] = r.doctor_name
@@ -332,12 +340,43 @@ def delete_reminder(
     if not reminder:
         raise HTTPException(status_code=404, detail="Reminder not found")
 
-    db.delete(reminder)
+    # If medicine reminder — delete all escalation reminders with same title
+    if reminder.reminder_type == "medicine":
+        db.query(Reminder).filter(
+            Reminder.user_id == current_user.id,
+            Reminder.reminder_type == "medicine",
+            Reminder.title.in_([
+                reminder.title,
+                f"Medicine reminder — tomorrow",
+                f"Medicine reminder — 6 hours",
+            ]),
+            # Only delete escalations created around the same time
+            Reminder.scheduled_time.between(
+                reminder.scheduled_time - timedelta(days=2),
+                reminder.scheduled_time + timedelta(hours=1)
+            )
+        ).delete(synchronize_session=False)
+    
+    # If appointment — delete all escalation reminders
+    elif reminder.reminder_type == "appointment":
+        db.query(Reminder).filter(
+            Reminder.user_id == current_user.id,
+            Reminder.reminder_type == "appointment",
+            Reminder.title.in_([
+                reminder.title,
+                f"Appointment tomorrow — {reminder.title}",
+                f"Appointment in 2 hours — {reminder.title}",
+                f"Appointment in 30 minutes — {reminder.title}",
+            ])
+        ).delete(synchronize_session=False)
+    else:
+        db.delete(reminder)
+
     db.commit()
 
     return {
         "status": "success",
-        "message": "Reminder deleted successfully"
+        "message": "Reminder and escalations deleted successfully"
     }
 class AppointmentAttendanceRequest(BaseModel):
     status: str  # attended or missed
