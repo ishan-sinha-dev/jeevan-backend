@@ -32,6 +32,7 @@ def get_all_prescriptions(
     for p in prescriptions:
         result.append({
             "prescription_id": str(p.id),
+            "name": p.name,
             "file_type": p.file_type,
             "ai_summary": p.ai_summary,
             "ai_description": p.ai_description,
@@ -82,6 +83,7 @@ def get_prescription_detail(
     return {
         "status": "success",
         "prescription_id": str(prescription.id),
+        "name": prescription.name,
         "view_url": view_url,
         "ocr_text": prescription.ocr_text,
         "ai_summary": prescription.ai_summary,

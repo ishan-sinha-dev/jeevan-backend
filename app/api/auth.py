@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.firebase import verify_firebase_token
 from app.models.models import User
-
+from typing import Optional
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
@@ -12,7 +12,7 @@ class RegisterRequest(BaseModel):
     token: str
     full_name: str
     email: str = None
-    phone: str = None
+    phone: Optional[str] = None
 
 
 class TokenRequest(BaseModel):
@@ -46,7 +46,7 @@ def register_user(request: RegisterRequest, db: Session = Depends(get_db)):
     new_user = User(
         firebase_uid=firebase_uid,
         email=request.email or decoded.get("email", ""),
-        phone=request.phone or decoded.get("phone_number", ""),
+        phone=request.phone or decoded.get("phone_number") or None,
         full_name=request.full_name,
     )
     db.add(new_user)
@@ -110,3 +110,37 @@ def get_profile(
         "created_at": user.created_at,
         "is_active": user.is_active
     }
+
+
+@router.delete("/delete-account")
+def delete_account(
+    authorization: str = Header(...),
+    db: Session = Depends(get_db)
+):
+    token = authorization.replace("Bearer ", "")
+    decoded = verify_firebase_token(token)
+    if not decoded:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    user = db.query(User).filter(
+        User.firebase_uid == decoded["uid"]
+    ).first()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    # Delete all reminders
+    from app.models.models import Reminder, Medicine, Prescription
+    db.query(Reminder).filter(Reminder.user_id == user.id).delete()
+
+    # Delete all medicines
+    db.query(Medicine).filter(Medicine.user_id == user.id).delete()
+
+    # Delete all prescriptions
+    db.query(Prescription).filter(Prescription.user_id == user.id).delete()
+
+    # Delete user
+    db.delete(user)
+    db.commit()
+
+    return { "status": "success", "message": "Account deleted" }

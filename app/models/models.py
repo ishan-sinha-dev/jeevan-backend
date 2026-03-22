@@ -25,6 +25,7 @@ class Prescription(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    name = Column(String, nullable=True)
     file_url = Column(String, nullable=False)
     file_type = Column(String, nullable=True)
     ocr_text = Column(Text, nullable=True)

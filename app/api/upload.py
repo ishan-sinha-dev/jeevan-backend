@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Header
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends, Header
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.firebase import verify_firebase_token
@@ -26,9 +26,11 @@ def get_current_user(authorization: str = Header(...), db: Session = Depends(get
 @router.post("/prescription")
 async def upload_prescription(
     file: UploadFile = File(...),
+    name: str = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    print(f"NAME RECEIVED: {name}") 
     allowed_types = ["image/jpeg", "image/png", "image/jpg", "application/pdf"]
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG, PNG and PDF files allowed")
@@ -64,6 +66,7 @@ async def upload_prescription(
     # Save to PostgreSQL
     prescription = Prescription(
         user_id=current_user.id,
+        name=name or None,
         file_url=file_url,
         file_type=file.content_type,
         ocr_text=ocr_text,
