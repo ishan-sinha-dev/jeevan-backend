@@ -17,7 +17,7 @@ class User(Base):
     is_active = Column(Boolean, default=True)
 
     prescriptions = relationship("Prescription", back_populates="user")
-    reminders = relationship("Reminder", back_populates="user")
+    reminders = relationship("Reminder", back_populates="user", foreign_keys="Reminder.user_id")
 
 
 class Prescription(Base):
@@ -86,6 +86,49 @@ class Reminder(Base):
         nullable=True
     )
 
+    # Doctor-proposed appointments: set when a linked doctor creates this
+    # reminder on the patient's behalf; confirmed_at is set once the patient
+    # accepts it (that's also the moment alarms get scheduled client-side).
+    proposed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    confirmed_at = Column(DateTime, nullable=True)
+
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    user = relationship("User", back_populates="reminders")
+    user = relationship("User", back_populates="reminders", foreign_keys=[user_id])
+
+
+class AccessGrant(Base):
+    """A patient granting a caregiver or doctor account read access to their
+    records, created by redeeming a ShareCode. One row per relationship."""
+    __tablename__ = "access_grants"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    linked_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    role = Column(String, nullable=False)  # "caregiver" or "doctor"
+
+    # Caregiver-only: mirror the patient's medicine/appointment alarms onto
+    # the caregiver's own device. Meaningless for role="doctor".
+    mirror_alerts = Column(Boolean, default=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    patient = relationship("User", foreign_keys=[patient_id])
+    linked_user = relationship("User", foreign_keys=[linked_user_id])
+
+
+class ShareCode(Base):
+    """Short-lived, single-use code a patient generates to hand to a
+    caregiver/doctor. Redeeming it creates the AccessGrant."""
+    __tablename__ = "share_codes"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    code = Column(String, unique=True, nullable=False, index=True)
+    patient_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    role = Column(String, nullable=False)  # "caregiver" or "doctor"
+    expires_at = Column(DateTime, nullable=False)
+    redeemed_at = Column(DateTime, nullable=True)
+    redeemed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    patient = relationship("User", foreign_keys=[patient_id])

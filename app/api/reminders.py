@@ -232,6 +232,8 @@ def get_all_reminders(
             item["doctor_name"] = r.doctor_name
             item["location"] = r.location
             item["notes"] = r.notes
+            item["proposed_by"] = str(r.proposed_by) if r.proposed_by else None
+            item["confirmed_at"] = r.confirmed_at
             appointments.append(item)
 
     return {
@@ -367,6 +369,55 @@ def delete_reminder(
         "status": "success",
         "message": "Reminder and escalations deleted successfully"
     }
+
+
+@router.patch("/{reminder_id}/confirm")
+def confirm_appointment(
+    reminder_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Patient accepting a doctor-proposed appointment. Confirms this row and
+    its escalation siblings (same title-based grouping delete_reminder uses).
+    The caller is responsible for scheduling the local alarms right after —
+    this endpoint returns everything needed for that call."""
+    reminder = db.query(Reminder).filter(
+        Reminder.id == reminder_id,
+        Reminder.user_id == current_user.id,
+        Reminder.reminder_type == "appointment"
+    ).first()
+
+    if not reminder:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    siblings = db.query(Reminder).filter(
+        Reminder.user_id == current_user.id,
+        Reminder.reminder_type == "appointment",
+        Reminder.title.in_([
+            reminder.title,
+            f"Appointment tomorrow — {reminder.title}",
+            f"Appointment in 2 hours — {reminder.title}",
+            f"Appointment in 30 minutes — {reminder.title}",
+        ])
+    ).all()
+
+    now = datetime.utcnow()
+    for r in siblings:
+        r.confirmed_at = now
+    db.commit()
+
+    return {
+        "status": "success",
+        "message": "Appointment confirmed",
+        "reminder_id": str(reminder.id),
+        "title": reminder.title,
+        "scheduled_time": reminder.scheduled_time,
+        "doctor_name": reminder.doctor_name,
+        "location": reminder.location,
+        "notes": reminder.notes,
+    }
+
+
 class AppointmentAttendanceRequest(BaseModel):
     status: str  # attended or missed
     prescription_id: Optional[str] = None  # if they upload report after attending
