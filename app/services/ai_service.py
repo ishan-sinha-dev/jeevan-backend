@@ -7,9 +7,12 @@ client = genai.Client(api_key=settings.GEMINI_API_KEY)
 print("✅ Gemini AI ready")
 
 
-def generate_ai_description(medicines: list, cleaned_text: str, diagnosis: str = "") -> str:
+def generate_ai_description(medicines: list, cleaned_text: str, diagnosis: str = "", prescription_date=None) -> str:
     if not medicines and not cleaned_text:
         return "Unable to generate description — no content found."
+
+    date_str = prescription_date.strftime("%d %B %Y") if prescription_date else None
+    date_prefix = f"Prescription dated {date_str}: " if date_str else ""
 
     medicine_lines = []
     for med in medicines:
@@ -26,11 +29,12 @@ def generate_ai_description(medicines: list, cleaned_text: str, diagnosis: str =
         f"- {line}" for line in medicine_lines
     ) if medicine_lines else "no medicines prescribed"
 
+    date_line = f"Prescription date: {date_str}\n" if date_str else ""
     prompt = f"""You are a helpful medical assistant.
 A doctor has written a prescription for a patient in India.
 Explain this prescription in simple, friendly English that any patient can understand.
 Keep it to 3-4 sentences maximum. Be warm and reassuring.
-
+{date_line}
 Medicines prescribed:
 {medicine_text}
 
@@ -43,19 +47,24 @@ Write a simple explanation for the patient:"""
             model="gemini-2.0-flash",
             contents=prompt
         )
-        return response.text.strip()
+        # Prefix deterministically rather than trusting the model to mention
+        # the date on its own — the app needs it to always be there.
+        return date_prefix + response.text.strip()
     except Exception as e:
         # Fallback — generate basic description without AI
-        return generate_basic_description(medicines)
+        return generate_basic_description(medicines, prescription_date)
 
 
-def generate_basic_description(medicines: list) -> str:
+def generate_basic_description(medicines: list, prescription_date=None) -> str:
+    date_str = prescription_date.strftime("%d %B %Y") if prescription_date else None
+    date_prefix = f"Prescription dated {date_str}: " if date_str else ""
+
     if not medicines:
         return "Please follow your doctor's instructions carefully."
 
     med_count = len(medicines)
     lines = []
-    lines.append(f"Your doctor has prescribed {med_count} medicine{'s' if med_count > 1 else ''} for you.")
+    lines.append(f"{date_prefix}Your doctor has prescribed {med_count} medicine{'s' if med_count > 1 else ''} for you.")
 
     for med in medicines:
         name = med.get("name", "")

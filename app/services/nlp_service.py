@@ -1,5 +1,6 @@
 import spacy
 import re
+from datetime import datetime
 
 nlp = spacy.load("en_core_web_sm")
 
@@ -59,6 +60,48 @@ SKIP_WORDS = [
     "centre", "research", "symbiosis", "base", "gram"
 ]
 
+MONTH_MAP = {m.lower(): i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun",
+     "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+
+# DD/MM/YYYY, DD-MM-YY, DD.MM.YYYY — the numeric date format Indian
+# prescriptions use on their "Date:" line.
+NUMERIC_DATE_PATTERN = re.compile(r'\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b')
+
+# "25 September 2026" / "25 Sep 2026"
+TEXT_DATE_PATTERN = re.compile(r'\b(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b')
+
+
+def extract_prescription_date(ocr_text: str):
+    """Find the date written on the prescription itself. Prefers lines that
+    mention "date" (that's where it actually appears), falls back to
+    scanning the whole document. Returns a datetime, or None if nothing on
+    the document parses as a date — callers should fall back to the upload
+    time in that case."""
+    date_lines = [line for line in ocr_text.split("\n") if "date" in line.lower()]
+
+    for chunk in date_lines + [ocr_text]:
+        match = NUMERIC_DATE_PATTERN.search(chunk)
+        if match:
+            day, month, year = int(match.group(1)), int(match.group(2)), int(match.group(3))
+            if year < 100:
+                year += 2000
+            try:
+                return datetime(year, month, day)
+            except ValueError:
+                pass
+
+        match = TEXT_DATE_PATTERN.search(chunk)
+        if match:
+            month = MONTH_MAP.get(match.group(2)[:3].lower())
+            if month:
+                try:
+                    return datetime(int(match.group(3)), month, int(match.group(1)))
+                except ValueError:
+                    pass
+
+    return None
+
 
 def clean_text(text: str) -> str:
     for shorthand, full in CORRECTIONS.items():
@@ -116,5 +159,15 @@ def process_prescription(ocr_text: str) -> dict:
     return {
         "cleaned_text": cleaned_text,
         "medicines": medicines,
-        "medicine_count": len(medicines)
+        "medicine_count": len(medicines),
+        "prescription_date": extract_prescription_date(ocr_text),
     }
+
+
+if __name__ == "__main__":
+    assert extract_prescription_date("Date: 25/09/2026\nSyrup Paracetamol") == datetime(2026, 9, 25)
+    assert extract_prescription_date("Date: 5-9-26\n") == datetime(2026, 9, 5)
+    assert extract_prescription_date("Prescription dated 25 September 2026") == datetime(2026, 9, 25)
+    assert extract_prescription_date("Prescription dated 3 Sep 2026") == datetime(2026, 9, 3)
+    assert extract_prescription_date("no date anywhere in this text") is None
+    print("✅ extract_prescription_date self-check passed")

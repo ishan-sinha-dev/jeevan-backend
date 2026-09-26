@@ -32,6 +32,11 @@ class Prescription(Base):
     ai_summary = Column(Text, nullable=True)
     ai_description = Column(Text, nullable=True)
     nlp_result = Column(JSON, nullable=True)
+    # Date the medicines were actually prescribed — read off the document
+    # itself (the "Date:" line OCR picks up) when legible, otherwise falls
+    # back to the upload time. Distinct from created_at (always upload time)
+    # and is what visit history/ordering is based on.
+    prescription_date = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="prescriptions")

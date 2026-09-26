@@ -29,14 +29,19 @@ LAB_KEYWORDS = [
 ]
 
 
+def _has_word(text: str, word: str) -> bool:
+    """Whole-word match, not substring — plain `word in text` would let
+    "rash" match inside "Maharashtra", "od" match inside "food", etc."""
+    return re.search(rf'\b{re.escape(word)}\b', text, re.IGNORECASE) is not None
+
+
 def detect_diagnosis(text: str) -> str:
-    text_lower = text.lower()
     found = []
     for keyword in DIAGNOSIS_KEYWORDS:
-        if keyword in text_lower:
+        if _has_word(text, keyword):
             # Find the sentence containing the keyword
             for line in text.split("\n"):
-                if keyword in line.lower() and line.strip():
+                if _has_word(line, keyword) and line.strip():
                     found.append(line.strip())
                     break
     return found[0] if found else ""
@@ -48,7 +53,7 @@ def detect_instructions(text: str) -> list:
         line = line.strip()
         if not line:
             continue
-        if any(keyword in line.lower() for keyword in INSTRUCTION_KEYWORDS):
+        if any(_has_word(line, keyword) for keyword in INSTRUCTION_KEYWORDS):
             instructions.append(line)
     return instructions[:5]
 
@@ -58,7 +63,7 @@ def detect_followup(text: str) -> str:
         line = line.strip()
         if not line:
             continue
-        if any(keyword in line.lower() for keyword in FOLLOWUP_KEYWORDS):
+        if any(_has_word(line, keyword) for keyword in FOLLOWUP_KEYWORDS):
             return line
     return ""
 
@@ -69,15 +74,18 @@ def detect_lab_tests(text: str) -> list:
         line = line.strip()
         if not line:
             continue
-        if any(keyword in line.lower() for keyword in LAB_KEYWORDS):
+        if any(_has_word(line, keyword) for keyword in LAB_KEYWORDS):
             tests.append(line)
     return tests
 
 
-def generate_summary(medicines: list, cleaned_text: str) -> str:
+def generate_summary(medicines: list, cleaned_text: str, prescription_date=None) -> str:
     summary_lines = []
     summary_lines.append("📋 Document Summary\n")
     summary_lines.append("─" * 40)
+
+    if prescription_date:
+        summary_lines.append(f"\n📅 Prescription Date: {prescription_date.strftime('%d %B %Y')}")
 
     # Detect diagnosis
     diagnosis = detect_diagnosis(cleaned_text)
@@ -137,17 +145,17 @@ def generate_summary(medicines: list, cleaned_text: str) -> str:
     summary_lines.append("⚠️  Always follow your doctor's advice.")
 
     return "\n".join(summary_lines)
-def generate_full_summary(medicines: list, cleaned_text: str) -> dict:
+def generate_full_summary(medicines: list, cleaned_text: str, prescription_date=None) -> dict:
     from app.services.ai_service import generate_ai_description
 
     # Structured summary
-    structured = generate_summary(medicines, cleaned_text)
+    structured = generate_summary(medicines, cleaned_text, prescription_date)
 
     # Detect diagnosis for AI
     diagnosis = detect_diagnosis(cleaned_text)
 
     # AI plain language description
-    ai_description = generate_ai_description(medicines, cleaned_text, diagnosis)
+    ai_description = generate_ai_description(medicines, cleaned_text, diagnosis, prescription_date)
 
     return {
         "structured_summary": structured,

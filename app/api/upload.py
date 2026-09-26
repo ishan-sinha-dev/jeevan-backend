@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from sqlalchemy.orm import Session
 from app.core.database import get_db
@@ -43,7 +44,8 @@ async def upload_prescription(
         # Summary + AI description
         full_summary = generate_full_summary(
             nlp_result["medicines"],
-            nlp_result["cleaned_text"]
+            nlp_result["cleaned_text"],
+            nlp_result["prescription_date"]
         )
 
         # Reminder schedule
@@ -62,6 +64,9 @@ async def upload_prescription(
         ai_summary=full_summary["structured_summary"],
         ai_description=full_summary["ai_description"],
         nlp_result=nlp_result,
+        # Fall back to "now" when the document's own date couldn't be read —
+        # every prescription needs a visit date to sort/group history by.
+        prescription_date=nlp_result["prescription_date"] or datetime.utcnow(),
     )
     db.add(prescription)
     db.flush()
@@ -128,7 +133,8 @@ async def test_nlp(file: UploadFile = File(...)):
         nlp_result = process_prescription(ocr_text)
         full_summary = generate_full_summary(
             nlp_result["medicines"],
-            nlp_result["cleaned_text"]
+            nlp_result["cleaned_text"],
+            nlp_result["prescription_date"]
         )
         reminder_schedule = generate_reminder_schedule(nlp_result["medicines"])
     except Exception as e:

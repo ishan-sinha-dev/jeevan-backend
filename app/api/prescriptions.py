@@ -4,6 +4,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.models import Prescription, Medicine, User
 from app.services.storage_service import get_prescription_url
+from app.utils.helpers import ordinal, attach_visit_info
 
 router = APIRouter(prefix="/prescriptions", tags=["Prescriptions"])
 
@@ -15,10 +16,10 @@ def get_all_prescriptions(
 ):
     prescriptions = db.query(Prescription).filter(
         Prescription.user_id == current_user.id
-    ).order_by(Prescription.created_at.desc()).all()
+    ).all()
 
     result = []
-    for p in prescriptions:
+    for p, visit_number, visit_date in attach_visit_info(prescriptions):
         result.append({
             "prescription_id": str(p.id),
             "name": p.name,
@@ -26,6 +27,9 @@ def get_all_prescriptions(
             "ai_summary": p.ai_summary,
             "ai_description": p.ai_description,
             "created_at": p.created_at,
+            "prescription_date": visit_date,
+            "visit_number": visit_number,
+            "visit_label": f"{ordinal(visit_number)} Visit",
             "medicine_count": len(p.medicines)
         })
 
@@ -49,6 +53,15 @@ def get_prescription_detail(
 
     if not prescription:
         raise HTTPException(status_code=404, detail="Prescription not found")
+
+    # Visit number/date: computed against all of this patient's prescriptions,
+    # same rule the list endpoint uses, so the two screens always agree.
+    sibling_prescriptions = db.query(Prescription).filter(
+        Prescription.user_id == current_user.id
+    ).all()
+    visit_number, visit_date = next(
+        (n, d) for p, n, d in attach_visit_info(sibling_prescriptions) if p.id == prescription.id
+    )
 
     # Generate fresh signed URL for viewing image
     view_url = get_prescription_url(prescription.file_url)
@@ -79,6 +92,9 @@ def get_prescription_detail(
         "ai_description": prescription.ai_description,
         "medicines": medicines_list,
         "created_at": prescription.created_at,
+        "prescription_date": visit_date,
+        "visit_number": visit_number,
+        "visit_label": f"{ordinal(visit_number)} Visit",
     }
 
 

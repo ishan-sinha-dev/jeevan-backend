@@ -7,6 +7,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_patient_access
 from app.models.models import User, Prescription, Reminder
 from app.api.reminders import create_escalating_reminders
+from app.utils.helpers import ordinal, attach_visit_info
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
@@ -34,10 +35,11 @@ def get_patient_prescriptions(
     db: Session = Depends(get_db),
     _grant=Depends(require_patient_access()),
 ):
-    """Caregiver or doctor view of a linked patient's prescriptions."""
+    """Caregiver or doctor view of a linked patient's prescriptions, with the
+    same visit numbering the patient's own app shows."""
     prescriptions = db.query(Prescription).filter(
         Prescription.user_id == patient_id
-    ).order_by(Prescription.created_at.desc()).all()
+    ).all()
 
     return {
         "status": "success",
@@ -48,8 +50,11 @@ def get_patient_prescriptions(
                 "ai_summary": p.ai_summary,
                 "ai_description": p.ai_description,
                 "created_at": p.created_at,
+                "prescription_date": visit_date,
+                "visit_number": visit_number,
+                "visit_label": f"{ordinal(visit_number)} Visit",
             }
-            for p in prescriptions
+            for p, visit_number, visit_date in attach_visit_info(prescriptions)
         ],
     }
 
