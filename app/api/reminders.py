@@ -49,13 +49,11 @@ def create_escalating_reminders(
     reminders_to_create = []
 
     if reminder_type == "medicine":
-        # Medicine escalation: 1 day before, 6 hours before, at time
-        offsets = [
-            timedelta(days=1),
-            timedelta(hours=6),
-            timedelta(hours=0)
-        ]
-        labels = ["Medicine reminder — tomorrow", "Medicine reminder — 6 hours", title]
+        # One reminder per dose, at the dose time. Doses are already spaced by
+        # the patient's own schedule (e.g. 3x a day), so advance warnings
+        # ("tomorrow", "6 hours before") don't apply to medicine.
+        offsets = [timedelta(hours=0)]
+        labels = [title]
 
     elif reminder_type == "appointment":
         # Appointment escalation: 1 day before, 2 hours before, 30 mins before
@@ -234,6 +232,7 @@ def get_all_reminders(
             item["notes"] = r.notes
             item["proposed_by"] = str(r.proposed_by) if r.proposed_by else None
             item["confirmed_at"] = r.confirmed_at
+            item["appointment_status"] = r.appointment_status
             appointments.append(item)
 
     return {

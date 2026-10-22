@@ -89,6 +89,7 @@ def get_patient_appointments(
                 "notes": r.notes,
                 "proposed_by": str(r.proposed_by) if r.proposed_by else None,
                 "confirmed_at": r.confirmed_at,
+                "appointment_status": r.appointment_status,
             }
             for r in appointments
         ],
