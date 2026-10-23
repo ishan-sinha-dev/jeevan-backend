@@ -4,7 +4,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.models import Prescription, Medicine, User
 from app.services.storage_service import get_prescription_url
-from app.utils.helpers import ordinal, attach_visit_info
+from app.utils.helpers import visit_label, attach_visit_info
 
 router = APIRouter(prefix="/prescriptions", tags=["Prescriptions"])
 
@@ -28,8 +28,11 @@ def get_all_prescriptions(
             "ai_description": p.ai_description,
             "created_at": p.created_at,
             "prescription_date": visit_date,
+            "doctor_id": str(p.doctor_id) if p.doctor_id else None,
+            "doctor_name": p.doctor.name if p.doctor else None,
+            "hospital": p.hospital,
             "visit_number": visit_number,
-            "visit_label": f"{ordinal(visit_number)} Visit",
+            "visit_label": visit_label(visit_number),
             "medicine_count": len(p.medicines)
         })
 
@@ -93,8 +96,11 @@ def get_prescription_detail(
         "medicines": medicines_list,
         "created_at": prescription.created_at,
         "prescription_date": visit_date,
+        "doctor_id": str(prescription.doctor_id) if prescription.doctor_id else None,
+        "doctor_name": prescription.doctor.name if prescription.doctor else None,
+        "hospital": prescription.hospital,
         "visit_number": visit_number,
-        "visit_label": f"{ordinal(visit_number)} Visit",
+        "visit_label": visit_label(visit_number),
     }
 
 

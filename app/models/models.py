@@ -17,7 +17,26 @@ class User(Base):
     is_active = Column(Boolean, default=True)
 
     prescriptions = relationship("Prescription", back_populates="user")
+    doctors = relationship("Doctor", back_populates="user")
     reminders = relationship("Reminder", back_populates="user", foreign_keys="Reminder.user_id")
+
+
+class Doctor(Base):
+    """A doctor the patient has seen, saved so their name can be suggested next
+    time and their prescriptions grouped as visits. Identified by name only
+    (name_key = lowercased, 'Dr.' stripped) because one doctor can sit at more
+    than one hospital — the hospital belongs to each prescription, not here.
+    Not the same thing as a linked doctor *account* (AccessGrant role="doctor")."""
+    __tablename__ = "doctors"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", back_populates="doctors")
+    prescriptions = relationship("Prescription", back_populates="doctor")
 
 
 class Prescription(Base):
@@ -37,9 +56,14 @@ class Prescription(Base):
     # back to the upload time. Distinct from created_at (always upload time)
     # and is what visit history/ordering is based on.
     prescription_date = Column(DateTime, nullable=True)
+    # Set when the report is tied to a doctor visit. Visit numbers ("1st Visit")
+    # only exist for prescriptions that have a doctor; hospital is per visit.
+    doctor_id = Column(UUID(as_uuid=True), ForeignKey("doctors.id"), nullable=True)
+    hospital = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="prescriptions")
+    doctor = relationship("Doctor", back_populates="prescriptions")
     medicines = relationship("Medicine", back_populates="prescription")
 
 

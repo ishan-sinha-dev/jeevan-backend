@@ -1,8 +1,9 @@
 from fastapi import FastAPI
+from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine, Base
-from app.api import auth, upload, prescriptions, reminders, access, patients
+from app.api import auth, upload, prescriptions, reminders, access, patients, doctors
 import app.models.models
 
 app = FastAPI(
@@ -22,6 +23,12 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup_event():
     Base.metadata.create_all(bind=engine)
+    # create_all makes new tables but never adds columns to one that already
+    # exists, so the doctor-visit columns on prescriptions are added here.
+    # Idempotent: IF NOT EXISTS makes it a no-op once they're there.
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS doctor_id UUID REFERENCES doctors(id)"))
+        conn.execute(text("ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS hospital VARCHAR"))
     print("✅ Database tables created successfully")
     from app.services.ai_service import client
     print("✅ All services ready")
@@ -32,6 +39,7 @@ app.include_router(prescriptions.router)
 app.include_router(reminders.router)
 app.include_router(access.router)
 app.include_router(patients.router)
+app.include_router(doctors.router)
 
 @app.get("/")
 def root():

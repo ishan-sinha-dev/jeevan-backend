@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_patient_access
 from app.models.models import User, Prescription, Reminder
 from app.api.reminders import create_escalating_reminders
-from app.utils.helpers import ordinal, attach_visit_info
+from app.utils.helpers import visit_label, attach_visit_info
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
@@ -51,8 +51,11 @@ def get_patient_prescriptions(
                 "ai_description": p.ai_description,
                 "created_at": p.created_at,
                 "prescription_date": visit_date,
+                "doctor_id": str(p.doctor_id) if p.doctor_id else None,
+                "doctor_name": p.doctor.name if p.doctor else None,
+                "hospital": p.hospital,
                 "visit_number": visit_number,
-                "visit_label": f"{ordinal(visit_number)} Visit",
+                "visit_label": visit_label(visit_number),
             }
             for p, visit_number, visit_date in attach_visit_info(prescriptions)
         ],

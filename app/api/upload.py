@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from sqlalchemy.orm import Session
@@ -7,7 +8,9 @@ from app.services.ocr_service import extract_text_from_bytes
 from app.services.nlp_service import process_prescription
 from app.services.summary_service import generate_summary
 from app.services.reminder_service import generate_reminder_schedule
-from app.models.models import Prescription, User, Medicine
+from app.models.models import Prescription, User, Medicine, Reminder
+from app.services.doctor_service import get_or_create_doctor
+from app.utils.helpers import visit_label, attach_visit_info
 from app.services.summary_service import generate_summary, generate_full_summary
 from app.services.storage_service import upload_prescription_image, get_prescription_url
 router = APIRouter(prefix="/upload", tags=["Upload"])
@@ -17,6 +20,13 @@ router = APIRouter(prefix="/upload", tags=["Upload"])
 async def upload_prescription(
     file: UploadFile = File(...),
     name: str = Form(None),
+    # Optional doctor visit details. A doctor name ties the report to that
+    # doctor (saved, suggested next time, numbered as a visit); the hospital is
+    # kept per visit because one doctor can sit at more than one place.
+    doctor_name: str = Form(None),
+    hospital: str = Form(None),
+    # The attended appointment this report came from, if any.
+    appointment_id: str = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -54,16 +64,25 @@ async def upload_prescription(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
 
+    doctor = get_or_create_doctor(db, current_user.id, doctor_name) if doctor_name else None
+
     # Save to PostgreSQL
     prescription = Prescription(
         user_id=current_user.id,
         name=name or None,
+        doctor_id=doctor.id if doctor else None,
+        hospital=(hospital or "").strip() or None,
         file_url=file_url,
         file_type=file.content_type,
         ocr_text=ocr_text,
         ai_summary=full_summary["structured_summary"],
         ai_description=full_summary["ai_description"],
-        nlp_result=nlp_result,
+        # The JSON column can't hold a datetime, so keep the date as ISO text here;
+        # the real value is stored in prescription_date below.
+        nlp_result={
+            **nlp_result,
+            "prescription_date": nlp_result["prescription_date"].isoformat() if nlp_result["prescription_date"] else None,
+        },
         # Fall back to "now" when the document's own date couldn't be read —
         # every prescription needs a visit date to sort/group history by.
         prescription_date=nlp_result["prescription_date"] or datetime.utcnow(),
@@ -83,8 +102,26 @@ async def upload_prescription(
         )
         db.add(medicine)
 
+    # Tie the report to the appointment it came from, so the visit is traceable.
+    if appointment_id:
+        try:
+            reminder = db.query(Reminder).filter(
+                Reminder.id == uuid.UUID(appointment_id),
+                Reminder.user_id == current_user.id,
+                Reminder.reminder_type == "appointment",
+            ).first()
+        except ValueError:
+            reminder = None
+        if reminder:
+            reminder.linked_prescription_id = prescription.id
+
     db.commit()
     db.refresh(prescription)
+
+    visit_number = None
+    if doctor:
+        siblings = db.query(Prescription).filter(Prescription.user_id == current_user.id).all()
+        visit_number = next(n for p, n, _ in attach_visit_info(siblings) if p.id == prescription.id)
 
 # Generate signed URL for immediate viewing
     signed_url = get_prescription_url(file_url)
@@ -98,6 +135,10 @@ async def upload_prescription(
     "ai_description": full_summary["ai_description"],
     "medicines": nlp_result["medicines"],
     "reminder_schedule": reminder_schedule,
+    "doctor": {"doctor_id": str(doctor.id), "name": doctor.name} if doctor else None,
+    "hospital": prescription.hospital,
+    "visit_number": visit_number,
+    "visit_label": visit_label(visit_number),
     }
 
 
