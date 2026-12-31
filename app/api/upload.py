@@ -143,7 +143,11 @@ async def upload_prescription(
 
 
 @router.post("/test-ocr")
-async def test_ocr(file: UploadFile = File(...)):
+async def test_ocr(
+    file: UploadFile = File(...),
+    # Signed-in users only: these call paid OCR/AI services and write to storage.
+    current_user: User = Depends(get_current_user),
+):
     allowed_types = ["image/jpeg", "image/png", "image/jpg"]
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
@@ -162,7 +166,11 @@ async def test_ocr(file: UploadFile = File(...)):
 
 
 @router.post("/test-nlp")
-async def test_nlp(file: UploadFile = File(...)):
+async def test_nlp(
+    file: UploadFile = File(...),
+    # Signed-in users only: these call paid OCR/AI services and write to storage.
+    current_user: User = Depends(get_current_user),
+):
     allowed_types = ["image/jpeg", "image/png", "image/jpg"]
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
@@ -190,7 +198,11 @@ async def test_nlp(file: UploadFile = File(...)):
         "reminder_schedule": reminder_schedule,
     }
 @router.post("/test-storage")
-async def test_storage(file: UploadFile = File(...)):
+async def test_storage(
+    file: UploadFile = File(...),
+    # Signed-in users only: these call paid OCR/AI services and write to storage.
+    current_user: User = Depends(get_current_user),
+):
     allowed_types = ["image/jpeg", "image/png", "image/jpg"]
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
