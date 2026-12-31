@@ -1,10 +1,30 @@
 from google import genai
+from groq import Groq
 from app.core.config import settings
 
-client = genai.Client(api_key=settings.GEMINI_API_KEY)
+# Summaries try Groq first, then Gemini, then the plain description below.
+# A provider with no key in .env is skipped rather than failing at startup.
+groq_client = Groq(api_key=settings.GROQ_API_KEY, timeout=20.0) if settings.GROQ_API_KEY else None
+gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY) if settings.GEMINI_API_KEY else None
+
+# Google retires Gemini models without much warning (gemini-2.0-flash now returns 404).
+GEMINI_MODEL = "gemini-3.8-flash"
+
+print(f"✅ AI summary providers: Groq {'ready' if groq_client else 'not configured'}, "
+      f"Gemini {'ready' if gemini_client else 'not configured'}")
 
 
-print("✅ Gemini AI ready")
+def _ask_groq(prompt: str) -> str:
+    response = groq_client.chat.completions.create(
+        model=settings.GROQ_MODEL,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return response.choices[0].message.content
+
+
+def _ask_gemini(prompt: str) -> str:
+    response = gemini_client.models.generate_content(model=GEMINI_MODEL, contents=prompt)
+    return response.text
 
 
 def generate_ai_description(medicines: list, cleaned_text: str, diagnosis: str = "", prescription_date=None) -> str:
@@ -42,17 +62,27 @@ Diagnosis: {diagnosis if diagnosis else 'not explicitly mentioned'}
 
 Write a simple explanation for the patient:"""
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt
-        )
-        # Prefix deterministically rather than trusting the model to mention
-        # the date on its own — the app needs it to always be there.
-        return date_prefix + response.text.strip()
-    except Exception as e:
-        # Fallback — generate basic description without AI
-        return generate_basic_description(medicines, prescription_date)
+    providers = []
+    if groq_client:
+        providers.append(("Groq", _ask_groq))
+    if gemini_client:
+        providers.append(("Gemini", _ask_gemini))
+
+    for name, ask in providers:
+        try:
+            text = (ask(prompt) or "").strip()
+            if text:
+                # Prefix deterministically rather than trusting the model to mention
+                # the date on its own — the app needs it to always be there.
+                return date_prefix + text
+            print(f"⚠️ {name} returned an empty summary, trying the next option")
+        except Exception as e:
+            # Say why in the server log, otherwise an expired key, exhausted
+            # credits or a retired model all look like "the summary just got plainer".
+            print(f"⚠️ {name} summary failed, trying the next option: {type(e).__name__}: {str(e)[:200]}")
+
+    # Fallback — generate basic description without AI
+    return generate_basic_description(medicines, prescription_date)
 
 
 def generate_basic_description(medicines: list, prescription_date=None) -> str:

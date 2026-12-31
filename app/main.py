@@ -30,7 +30,7 @@ async def startup_event():
         conn.execute(text("ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS doctor_id UUID REFERENCES doctors(id)"))
         conn.execute(text("ALTER TABLE prescriptions ADD COLUMN IF NOT EXISTS hospital VARCHAR"))
     print("✅ Database tables created successfully")
-    from app.services.ai_service import client
+    import app.services.ai_service  # noqa: F401 — builds the AI clients at startup
     print("✅ All services ready")
 
 app.include_router(auth.router)

@@ -16,7 +16,11 @@ class Settings(BaseSettings):
     # PostgreSQL (Supabase connection string)
     DATABASE_URL: str = ""
 
-    # Gemini AI
+    # Groq — first choice for the prescription summary
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+
+    # Gemini AI — second try if Groq fails or has no key
     GEMINI_API_KEY: str = ""
 
     class Config:
