@@ -15,6 +15,21 @@ from app.services.summary_service import generate_summary, generate_full_summary
 from app.services.storage_service import upload_prescription_image, get_prescription_url
 router = APIRouter(prefix="/upload", tags=["Upload"])
 
+# A phone photo at the app's quality setting is 1-4 MB; this leaves headroom
+# while keeping one request from filling the server's memory.
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    """Reads the file, refusing empty ones and anything over the size limit
+    without ever holding more than the limit in memory."""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="That file is too large. Please upload a photo under 10 MB.")
+    if not data:
+        raise HTTPException(status_code=400, detail="That file is empty. Please try again.")
+    return data
+
 
 @router.post("/prescription")
 async def upload_prescription(
@@ -36,7 +51,7 @@ async def upload_prescription(
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Please upload a photo (JPG or PNG). PDFs are not supported yet.")
 
-    image_bytes = await file.read()
+    image_bytes = await _read_upload(file)
 
     try:
         # Upload to Supabase Storage
@@ -153,7 +168,7 @@ async def test_ocr(
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
 
-    image_bytes = await file.read()
+    image_bytes = await _read_upload(file)
 
     try:
         ocr_text = extract_text_from_bytes(image_bytes)
@@ -176,7 +191,7 @@ async def test_nlp(
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
 
-    image_bytes = await file.read()
+    image_bytes = await _read_upload(file)
 
     try:
         ocr_text = extract_text_from_bytes(image_bytes)
@@ -208,7 +223,7 @@ async def test_storage(
     if file.content_type not in allowed_types:
         raise HTTPException(status_code=400, detail="Only JPG and PNG files allowed")
 
-    image_bytes = await file.read()
+    image_bytes = await _read_upload(file)
 
     try:
         from app.services.storage_service import upload_prescription_image, get_prescription_url

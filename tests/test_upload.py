@@ -50,3 +50,28 @@ def test_pdfs_are_refused_with_a_clear_message(client, db, pipeline):
     assert "photo" in res.json()["detail"].lower()
     assert pipeline["stored"] == []
     assert db.query(Prescription).count() == 0
+
+
+def test_an_oversized_file_is_refused_before_anything_is_stored(client, db, pipeline):
+    too_big = b"\xff\xd8" + b"0" * upload_api.MAX_UPLOAD_BYTES
+
+    res = client.post("/upload/prescription", files={"file": ("big.jpg", too_big, "image/jpeg")})
+
+    assert res.status_code == 413
+    assert pipeline["stored"] == []
+    assert db.query(Prescription).count() == 0
+
+
+def test_a_file_exactly_at_the_limit_is_accepted(client, pipeline):
+    at_limit = b"0" * upload_api.MAX_UPLOAD_BYTES
+
+    res = client.post("/upload/prescription", files={"file": ("ok.jpg", at_limit, "image/jpeg")})
+
+    assert res.status_code == 200
+
+
+def test_an_empty_file_is_refused(client, pipeline):
+    res = client.post("/upload/prescription", files={"file": ("empty.jpg", b"", "image/jpeg")})
+
+    assert res.status_code == 400
+    assert pipeline["stored"] == []
