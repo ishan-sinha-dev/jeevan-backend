@@ -47,7 +47,10 @@ def register_user(request: RegisterRequest, db: Session = Depends(get_db)):
     # Create new user
     new_user = User(
         supabase_uid=supabase_uid,
-        email=request.email or decoded.get("email", ""),
+        # The email Supabase verified wins. The typed one is only used when the
+        # sign-in carries no email at all (phone sign-in), so nobody can claim
+        # an address that isn't theirs.
+        email=decoded.get("email") or request.email or None,
         phone=request.phone or decoded.get("phone") or None,
         full_name=request.full_name,
     )
