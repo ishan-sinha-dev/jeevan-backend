@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.models import User, AccessGrant, ShareCode
+from app.utils.clock import utcnow
 
 router = APIRouter(prefix="/access", tags=["Access"])
 
@@ -63,7 +64,7 @@ def generate_code(
         ShareCode.patient_id == current_user.id,
         ShareCode.role == request.role,
         ShareCode.redeemed_at.is_(None),
-        ShareCode.expires_at > datetime.utcnow(),
+        ShareCode.expires_at > utcnow(),
     ).first()
     if existing:
         raise HTTPException(
@@ -75,7 +76,7 @@ def generate_code(
         code=_generate_unique_code(db),
         patient_id=current_user.id,
         role=request.role,
-        expires_at=datetime.utcnow() + timedelta(hours=CODE_TTL_HOURS),
+        expires_at=utcnow() + timedelta(hours=CODE_TTL_HOURS),
     )
     db.add(code)
     db.commit()
@@ -124,11 +125,11 @@ def start_expiry_countdown(
     current expiry) so an unshared code doesn't linger for the full 24h
     window. Reuses the existing expiry check everywhere else — no separate
     cleanup job needed."""
-    cutoff = datetime.utcnow() + timedelta(minutes=CODE_ABANDON_MINUTES)
+    cutoff = utcnow() + timedelta(minutes=CODE_ABANDON_MINUTES)
     codes = db.query(ShareCode).filter(
         ShareCode.patient_id == current_user.id,
         ShareCode.redeemed_at.is_(None),
-        ShareCode.expires_at > datetime.utcnow(),
+        ShareCode.expires_at > utcnow(),
     ).all()
     for c in codes:
         if c.expires_at > cutoff:
@@ -150,7 +151,7 @@ def get_my_codes(
     codes = db.query(ShareCode).filter(
         ShareCode.patient_id == current_user.id,
         ShareCode.redeemed_at.is_(None),
-        ShareCode.expires_at > datetime.utcnow(),
+        ShareCode.expires_at > utcnow(),
     ).order_by(ShareCode.created_at.desc()).all()
 
     return {
@@ -179,7 +180,7 @@ def redeem_code(
         raise HTTPException(status_code=404, detail="Invalid code")
     if share_code.redeemed_at is not None:
         raise HTTPException(status_code=400, detail="Code has already been used")
-    if share_code.expires_at < datetime.utcnow():
+    if share_code.expires_at < utcnow():
         raise HTTPException(status_code=400, detail="Code has expired")
     if share_code.patient_id == current_user.id:
         raise HTTPException(status_code=400, detail="You can't redeem your own code")
@@ -204,7 +205,7 @@ def redeem_code(
     )
     db.add(grant)
 
-    share_code.redeemed_at = datetime.utcnow()
+    share_code.redeemed_at = utcnow()
     share_code.redeemed_by = current_user.id
 
     db.commit()

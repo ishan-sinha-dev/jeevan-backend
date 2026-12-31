@@ -6,6 +6,7 @@ from app.core.deps import get_current_user
 from app.models.models import Reminder, User
 from datetime import datetime, timedelta
 from typing import Optional
+from app.utils.clock import utcnow
 
 router = APIRouter(prefix="/reminders", tags=["Reminders"])
 
@@ -400,7 +401,7 @@ def confirm_appointment(
         ])
     ).all()
 
-    now = datetime.utcnow()
+    now = utcnow()
     for r in siblings:
         r.confirmed_at = now
     db.commit()
@@ -428,7 +429,7 @@ def get_pending_appointments(
     db: Session = Depends(get_db)
 ):
     # Get all past appointments not yet marked as attended or missed
-    now = datetime.utcnow()
+    now = utcnow()
 
     pending = db.query(Reminder).filter(
         Reminder.user_id == current_user.id,
@@ -479,7 +480,7 @@ def mark_appointment_attendance(
         )
 
     reminder.appointment_status = request.status
-    reminder.attended_at = datetime.utcnow()
+    reminder.attended_at = utcnow()
 
     # Link prescription if user uploaded after attending
     if request.prescription_id and request.status == "attended":

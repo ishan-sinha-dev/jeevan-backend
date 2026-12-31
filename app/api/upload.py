@@ -1,5 +1,4 @@
 import uuid
-from datetime import datetime
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from sqlalchemy.orm import Session
 from app.core.database import get_db
@@ -16,6 +15,7 @@ from app.services.storage_service import (
     upload_prescription_image, get_prescription_url, delete_prescription_image,
 )
 from starlette.concurrency import run_in_threadpool
+from app.utils.clock import utcnow
 router = APIRouter(prefix="/upload", tags=["Upload"])
 
 # A phone photo at the app's quality setting is 1-4 MB; this leaves headroom
@@ -106,7 +106,7 @@ async def upload_prescription(
             },
             # Fall back to "now" when the document's own date couldn't be read —
             # every prescription needs a visit date to sort/group history by.
-            prescription_date=nlp_result["prescription_date"] or datetime.utcnow(),
+            prescription_date=nlp_result["prescription_date"] or utcnow(),
         )
         db.add(prescription)
         db.flush()

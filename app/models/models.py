@@ -2,8 +2,8 @@ from sqlalchemy import Column, String, Boolean, DateTime, Text, JSON, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from app.core.database import Base
-from datetime import datetime
 import uuid
+from app.utils.clock import utcnow
 
 class User(Base):
     __tablename__ = "users"
@@ -13,7 +13,7 @@ class User(Base):
     email = Column(String, unique=True, nullable=True)
     phone = Column(String, unique=True, nullable=True)
     full_name = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     is_active = Column(Boolean, default=True)
 
     prescriptions = relationship("Prescription", back_populates="user")
@@ -33,7 +33,7 @@ class Doctor(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
     name_key = Column(String, nullable=False, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", back_populates="doctors")
     prescriptions = relationship("Prescription", back_populates="doctor")
@@ -60,7 +60,7 @@ class Prescription(Base):
     # only exist for prescriptions that have a doctor; hospital is per visit.
     doctor_id = Column(UUID(as_uuid=True), ForeignKey("doctors.id"), nullable=True)
     hospital = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", back_populates="prescriptions")
     doctor = relationship("Doctor", back_populates="prescriptions")
@@ -78,7 +78,7 @@ class Medicine(Base):
     dosage = Column(String, nullable=True)
     frequency = Column(String, nullable=True)
     duration = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     prescription = relationship("Prescription", back_populates="medicines")
 
@@ -121,7 +121,7 @@ class Reminder(Base):
     proposed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     confirmed_at = Column(DateTime, nullable=True)
 
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     user = relationship("User", back_populates="reminders", foreign_keys=[user_id])
 
@@ -140,7 +140,7 @@ class AccessGrant(Base):
     # the caregiver's own device. Meaningless for role="doctor".
     mirror_alerts = Column(Boolean, default=False)
 
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     patient = relationship("User", foreign_keys=[patient_id])
     linked_user = relationship("User", foreign_keys=[linked_user_id])
@@ -158,6 +158,6 @@ class ShareCode(Base):
     expires_at = Column(DateTime, nullable=False)
     redeemed_at = Column(DateTime, nullable=True)
     redeemed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     patient = relationship("User", foreign_keys=[patient_id])

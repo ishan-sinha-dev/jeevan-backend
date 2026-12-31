@@ -1,12 +1,12 @@
 from app.core.supabase_client import supabase
 from app.core.config import settings
 import uuid
-from datetime import datetime
+from app.utils.clock import utcnow
 
 
 def upload_prescription_image(file_bytes: bytes, file_type: str, user_id: str) -> str:
     ext = file_type.split("/")[-1]
-    filename = f"prescriptions/{user_id}/{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}.{ext}"
+    filename = f"prescriptions/{user_id}/{utcnow().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}.{ext}"
 
     supabase.storage.from_(settings.SUPABASE_STORAGE_BUCKET).upload(
         path=filename,

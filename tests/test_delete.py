@@ -1,10 +1,12 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
 from app.models.models import (
     AccessGrant, Doctor, Medicine, Prescription, Reminder, ShareCode, User,
 )
+from app.utils.clock import utcnow
+
 
 
 @pytest.fixture()
@@ -64,7 +66,7 @@ def test_delete_prescription_removes_its_image(client, db, user, deleted_images)
 
 def test_delete_prescription_with_reminders_keeps_them_unlinked(client, db, user, deleted_images):
     p, m = _prescription(db, user)
-    when = datetime.utcnow() + timedelta(days=1)
+    when = utcnow() + timedelta(days=1)
     med_reminder = Reminder(user_id=user.id, medicine_id=m.id, title="Paracetamol",
                             reminder_type="medicine", scheduled_time=when)
     visit = Reminder(user_id=user.id, title="Dr Rao", reminder_type="appointment",
@@ -105,7 +107,7 @@ def test_delete_account_removes_everything_the_user_owns(
     db.add(doctor)
     db.flush()
     p, m = _prescription(db, user, path="prescriptions/u/a.jpg", doctor=doctor)
-    when = datetime.utcnow() + timedelta(days=1)
+    when = utcnow() + timedelta(days=1)
     db.add_all([
         Reminder(user_id=user.id, medicine_id=m.id, title="Paracetamol",
                  reminder_type="medicine", scheduled_time=when),
@@ -118,7 +120,7 @@ def test_delete_account_removes_everything_the_user_owns(
         AccessGrant(patient_id=other.id, linked_user_id=user.id, role="doctor"),
         ShareCode(code="AAA111", patient_id=user.id, role="caregiver", expires_at=when),
         ShareCode(code="BBB222", patient_id=other.id, role="doctor", expires_at=when,
-                  redeemed_by=user.id, redeemed_at=datetime.utcnow()),
+                  redeemed_by=user.id, redeemed_at=utcnow()),
     ])
     db.commit()
     user_id, other_id = user.id, other.id
