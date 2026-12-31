@@ -1,9 +1,10 @@
+import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.models import Prescription, Medicine, User
-from app.services.storage_service import get_prescription_url
+from app.models.models import Prescription, Medicine, Reminder, User
+from app.services.storage_service import get_prescription_url, delete_prescription_image
 from app.utils.helpers import visit_label, attach_visit_info
 
 router = APIRouter(prefix="/prescriptions", tags=["Prescriptions"])
@@ -110,22 +111,45 @@ def delete_prescription(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    try:
+        prescription_uuid = uuid.UUID(prescription_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Prescription not found")
+
     prescription = db.query(Prescription).filter(
-        Prescription.id == prescription_id,
+        Prescription.id == prescription_uuid,
         Prescription.user_id == current_user.id
     ).first()
 
     if not prescription:
         raise HTTPException(status_code=404, detail="Prescription not found")
 
-    # Delete medicines first
+    # Reminders outlive the report they came from: the patient may still be
+    # taking the medicine or attending the appointment. Keep them, but drop
+    # their links to the rows that are about to go.
+    medicine_ids = [
+        row.id for row in db.query(Medicine.id).filter(Medicine.prescription_id == prescription.id)
+    ]
+    if medicine_ids:
+        db.query(Reminder).filter(Reminder.medicine_id.in_(medicine_ids)).update(
+            {Reminder.medicine_id: None}, synchronize_session=False
+        )
+    db.query(Reminder).filter(Reminder.linked_prescription_id == prescription.id).update(
+        {Reminder.linked_prescription_id: None}, synchronize_session=False
+    )
+
     db.query(Medicine).filter(
         Medicine.prescription_id == prescription.id
-    ).delete()
+    ).delete(synchronize_session=False)
 
-    # Delete prescription
+    file_path = prescription.file_url
     db.delete(prescription)
     db.commit()
+
+    # Remove the stored scan only once the row is gone for good, so a failed
+    # delete never leaves a prescription pointing at a missing image.
+    if file_path:
+        delete_prescription_image(file_path)
 
     return {
         "status": "success",
