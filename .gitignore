@@ -1,7 +1,13 @@
 venv/
 .env
-*.json
+# Service-account keys. Named patterns rather than every *.json, so ordinary
+# JSON files (fixtures, config) are not silently left out of the repo.
+*credentials*.json
+*service-account*.json
+*serviceAccount*.json
+*adminsdk*.json
 __pycache__/
 *.pyc
 .DS_Store
 _to_delete/
+.pytest_cache/
