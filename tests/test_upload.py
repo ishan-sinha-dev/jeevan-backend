@@ -75,3 +75,49 @@ def test_an_empty_file_is_refused(client, pipeline):
 
     assert res.status_code == 400
     assert pipeline["stored"] == []
+
+
+def test_nothing_is_stored_when_the_photo_cannot_be_read(client, db, pipeline):
+    pipeline["ocr_error"] = RuntimeError("vision is down")
+
+    res = client.post("/upload/prescription", files={"file": JPEG})
+
+    assert res.status_code == 500
+    assert pipeline["stored"] == []
+    assert db.query(Prescription).count() == 0
+
+
+def test_the_stored_photo_is_removed_when_saving_fails(client, db, pipeline, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(upload_api, "get_or_create_doctor", broken)
+
+    res = client.post("/upload/prescription", files={"file": JPEG}, data={"doctor_name": "Dr Rao"})
+
+    assert res.status_code == 500
+    assert len(pipeline["stored"]) == 1
+    assert pipeline["deleted"] == pipeline["stored"]
+    assert db.query(Prescription).count() == 0
+
+
+def test_slow_reading_work_does_not_block_other_requests(client, pipeline, monkeypatch):
+    """OCR and the AI summary take seconds. They must run on a worker thread,
+    not on the server's event loop, or every other request waits behind them."""
+    import asyncio
+    seen = {}
+
+    def ocr_checking_thread(image_bytes):
+        try:
+            asyncio.get_running_loop()
+            seen["on_event_loop"] = True
+        except RuntimeError:
+            seen["on_event_loop"] = False
+        return "Tab Paracetamol 500mg 1-0-1 x 3 days"
+
+    monkeypatch.setattr(upload_api, "extract_text_from_bytes", ocr_checking_thread)
+
+    res = client.post("/upload/prescription", files={"file": JPEG})
+
+    assert res.status_code == 200
+    assert seen == {"on_event_loop": False}

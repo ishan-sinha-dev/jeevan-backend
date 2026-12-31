@@ -12,7 +12,10 @@ from app.models.models import Prescription, User, Medicine, Reminder
 from app.services.doctor_service import get_or_create_doctor
 from app.utils.helpers import visit_label, attach_visit_info
 from app.services.summary_service import generate_summary, generate_full_summary
-from app.services.storage_service import upload_prescription_image, get_prescription_url
+from app.services.storage_service import (
+    upload_prescription_image, get_prescription_url, delete_prescription_image,
+)
+from starlette.concurrency import run_in_threadpool
 router = APIRouter(prefix="/upload", tags=["Upload"])
 
 # A phone photo at the app's quality setting is 1-4 MB; this leaves headroom
@@ -29,6 +32,20 @@ async def _read_upload(file: UploadFile) -> bytes:
     if not data:
         raise HTTPException(status_code=400, detail="That file is empty. Please try again.")
     return data
+
+
+def _read_prescription(image_bytes: bytes):
+    """OCR -> medicines -> summary -> reminder schedule. Slow and blocking, so
+    callers run it on a worker thread."""
+    ocr_text = extract_text_from_bytes(image_bytes)
+    nlp_result = process_prescription(ocr_text)
+    full_summary = generate_full_summary(
+        nlp_result["medicines"],
+        nlp_result["cleaned_text"],
+        nlp_result["prescription_date"],
+    )
+    reminder_schedule = generate_reminder_schedule(nlp_result["medicines"])
+    return ocr_text, nlp_result, full_summary, reminder_schedule
 
 
 @router.post("/prescription")
@@ -53,85 +70,78 @@ async def upload_prescription(
 
     image_bytes = await _read_upload(file)
 
+    # Read and understand the photo first. Nothing is stored until this has
+    # worked, so a failed read leaves nothing behind. It runs on a worker
+    # thread because OCR and the AI summary take seconds, and running them
+    # here would make every other request wait.
     try:
-        # Upload to Supabase Storage
-        file_url = upload_prescription_image(
-            image_bytes,
-            file.content_type,
-            str(current_user.id)
+        ocr_text, nlp_result, full_summary, reminder_schedule = await run_in_threadpool(
+            _read_prescription, image_bytes
         )
-
-        # OCR
-        ocr_text = extract_text_from_bytes(image_bytes)
-
-        # NLP
-        nlp_result = process_prescription(ocr_text)
-
-        # Summary + AI description
-        full_summary = generate_full_summary(
-            nlp_result["medicines"],
-            nlp_result["cleaned_text"],
-            nlp_result["prescription_date"]
+        file_url = await run_in_threadpool(
+            upload_prescription_image, image_bytes, file.content_type, str(current_user.id)
         )
-
-        # Reminder schedule
-        reminder_schedule = generate_reminder_schedule(nlp_result["medicines"])
-
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
 
-    doctor = get_or_create_doctor(db, current_user.id, doctor_name) if doctor_name else None
+    # From here the photo is in storage, so any failure to save must remove it.
+    try:
+        doctor = get_or_create_doctor(db, current_user.id, doctor_name) if doctor_name else None
 
-    # Save to PostgreSQL
-    prescription = Prescription(
-        user_id=current_user.id,
-        name=name or None,
-        doctor_id=doctor.id if doctor else None,
-        hospital=(hospital or "").strip() or None,
-        file_url=file_url,
-        file_type=file.content_type,
-        ocr_text=ocr_text,
-        ai_summary=full_summary["structured_summary"],
-        ai_description=full_summary["ai_description"],
-        # The JSON column can't hold a datetime, so keep the date as ISO text here;
-        # the real value is stored in prescription_date below.
-        nlp_result={
-            **nlp_result,
-            "prescription_date": nlp_result["prescription_date"].isoformat() if nlp_result["prescription_date"] else None,
-        },
-        # Fall back to "now" when the document's own date couldn't be read —
-        # every prescription needs a visit date to sort/group history by.
-        prescription_date=nlp_result["prescription_date"] or datetime.utcnow(),
-    )
-    db.add(prescription)
-    db.flush()
-
-    for med in nlp_result["medicines"]:
-        medicine = Medicine(
-            prescription_id=prescription.id,
+        # Save to PostgreSQL
+        prescription = Prescription(
             user_id=current_user.id,
-            name=med.get("name", ""),
-            form=med.get("form", ""),
-            dosage=med.get("dosage", ""),
-            frequency=med.get("frequency", ""),
-            duration=med.get("duration", ""),
+            name=name or None,
+            doctor_id=doctor.id if doctor else None,
+            hospital=(hospital or "").strip() or None,
+            file_url=file_url,
+            file_type=file.content_type,
+            ocr_text=ocr_text,
+            ai_summary=full_summary["structured_summary"],
+            ai_description=full_summary["ai_description"],
+            # The JSON column can't hold a datetime, so keep the date as ISO text here;
+            # the real value is stored in prescription_date below.
+            nlp_result={
+                **nlp_result,
+                "prescription_date": nlp_result["prescription_date"].isoformat() if nlp_result["prescription_date"] else None,
+            },
+            # Fall back to "now" when the document's own date couldn't be read —
+            # every prescription needs a visit date to sort/group history by.
+            prescription_date=nlp_result["prescription_date"] or datetime.utcnow(),
         )
-        db.add(medicine)
+        db.add(prescription)
+        db.flush()
 
-    # Tie the report to the appointment it came from, so the visit is traceable.
-    if appointment_id:
-        try:
-            reminder = db.query(Reminder).filter(
-                Reminder.id == uuid.UUID(appointment_id),
-                Reminder.user_id == current_user.id,
-                Reminder.reminder_type == "appointment",
-            ).first()
-        except ValueError:
-            reminder = None
-        if reminder:
-            reminder.linked_prescription_id = prescription.id
+        for med in nlp_result["medicines"]:
+            medicine = Medicine(
+                prescription_id=prescription.id,
+                user_id=current_user.id,
+                name=med.get("name", ""),
+                form=med.get("form", ""),
+                dosage=med.get("dosage", ""),
+                frequency=med.get("frequency", ""),
+                duration=med.get("duration", ""),
+            )
+            db.add(medicine)
 
-    db.commit()
+        # Tie the report to the appointment it came from, so the visit is traceable.
+        if appointment_id:
+            try:
+                reminder = db.query(Reminder).filter(
+                    Reminder.id == uuid.UUID(appointment_id),
+                    Reminder.user_id == current_user.id,
+                    Reminder.reminder_type == "appointment",
+                ).first()
+            except ValueError:
+                reminder = None
+            if reminder:
+                reminder.linked_prescription_id = prescription.id
+
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        await run_in_threadpool(delete_prescription_image, file_url)
+        raise HTTPException(status_code=500, detail=f"Could not save the prescription: {str(e)}")
     db.refresh(prescription)
 
     visit_number = None
@@ -171,7 +181,7 @@ async def test_ocr(
     image_bytes = await _read_upload(file)
 
     try:
-        ocr_text = extract_text_from_bytes(image_bytes)
+        ocr_text = await run_in_threadpool(extract_text_from_bytes, image_bytes)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"OCR failed: {str(e)}")
 
@@ -194,14 +204,9 @@ async def test_nlp(
     image_bytes = await _read_upload(file)
 
     try:
-        ocr_text = extract_text_from_bytes(image_bytes)
-        nlp_result = process_prescription(ocr_text)
-        full_summary = generate_full_summary(
-            nlp_result["medicines"],
-            nlp_result["cleaned_text"],
-            nlp_result["prescription_date"]
+        ocr_text, nlp_result, full_summary, reminder_schedule = await run_in_threadpool(
+            _read_prescription, image_bytes
         )
-        reminder_schedule = generate_reminder_schedule(nlp_result["medicines"])
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
 
@@ -226,8 +231,9 @@ async def test_storage(
     image_bytes = await _read_upload(file)
 
     try:
-        from app.services.storage_service import upload_prescription_image, get_prescription_url
-        filename = upload_prescription_image(image_bytes, file.content_type, "test-user")
+        filename = await run_in_threadpool(
+            upload_prescription_image, image_bytes, file.content_type, "test-user"
+        )
         view_url = get_prescription_url(filename)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Storage failed: {str(e)}")
