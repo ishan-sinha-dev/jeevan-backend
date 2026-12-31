@@ -62,7 +62,6 @@ async def upload_prescription(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    print(f"NAME RECEIVED: {name}")
     # Photos only: the text reader works on images and cannot open a PDF.
     allowed_types = ["image/jpeg", "image/png", "image/jpg"]
     if file.content_type not in allowed_types:
