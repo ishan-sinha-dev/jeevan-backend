@@ -31,9 +31,10 @@ async def upload_prescription(
     current_user: User = Depends(get_current_user)
 ):
     print(f"NAME RECEIVED: {name}")
-    allowed_types = ["image/jpeg", "image/png", "image/jpg", "application/pdf"]
+    # Photos only: the text reader works on images and cannot open a PDF.
+    allowed_types = ["image/jpeg", "image/png", "image/jpg"]
     if file.content_type not in allowed_types:
-        raise HTTPException(status_code=400, detail="Only JPG, PNG and PDF files allowed")
+        raise HTTPException(status_code=400, detail="Please upload a photo (JPG or PNG). PDFs are not supported yet.")
 
     image_bytes = await file.read()
 
