@@ -12,13 +12,18 @@ app = FastAPI(
     debug=settings.DEBUG
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The mobile app is not a browser, so it needs no CORS at all. Websites may
+# call the API only if they are listed in CORS_ORIGINS (comma-separated).
+# Sign-in is a bearer token, not a cookie, so credentials stay off.
+_cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 @app.on_event("startup")
 async def startup_event():
